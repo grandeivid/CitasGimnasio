@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>BalanceTheGym — Gestão de Clientes</title>
+
+  <!-- iOS PWA Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="BalanceTheGym">
+  <meta name="theme-color" content="#111111">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="description" content="Aplicativo PWA para personal trainer gerenciar pacotes de horas e agendamentos de clientes.">
+
+  <!-- Icons & Manifest -->
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+
+  <!-- Google Fonts (cached offline by Service Worker; clean iOS system fallbacks when offline on first load) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Alatsi&family=Instrument+Sans:wght@400;500;600;700&family=Spline+Sans+Mono:wght@500;600&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- Persistent Dark Top Brand Bar -->
+    <header class="top-bar">
+      <div class="top-bar-inner">
+        <div class="brand-lockup">
+          <svg class="brand-mark" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+            <rect x="4" y="9" width="4" height="18" rx="1.5" fill="#C40000"></rect>
+            <rect x="28" y="9" width="4" height="18" rx="1.5" fill="#C40000"></rect>
+            <rect x="8" y="16" width="20" height="4" rx="1" fill="#FFFFFF"></rect>
+            <path d="M18 7L24 27H20.5L18 18.5L15.5 27H12L18 7Z" fill="#C40000"></path>
+          </svg>
+          <div class="brand-text">
+            <span class="brand-name">BalanceTheGym</span>
+            <span class="brand-sub">Treinamento Pessoal</span>
+          </div>
+        </div>
+        <span class="date-pill tabular-nums" id="header-date-pill" title="Status de conexão e data atual">
+          <span class="offline-dot" id="connection-dot" aria-hidden="true"></span>
+          <span id="header-date-text">--</span>
+        </span>
+      </div>
+    </header>
+
+    <!-- Main Content Views -->
+    <main class="main-content">
+
+      <!-- ==================== VIEW 1: INÍCIO ==================== -->
+      <section id="view-home" class="view-panel is-active" aria-label="Início">
+        <div class="hero-banner">
+          <div class="hero-inner">
+            <div class="hero-copy">
+              <span class="hero-badge">Painel do treinador</span>
+              <h1 class="hero-title">Seu estúdio, sempre em equilíbrio</h1>
+              <p class="hero-desc">Gerencie seus clientes, pacotes de horas e sessões do calendário em um só lugar — 100% offline.</p>
+            </div>
+
+            <div class="metrics-grid">
+              <article class="metric-card">
+                <span class="metric-label">Agendamentos hoje</span>
+                <span class="metric-value tabular-nums" id="home-today-count">0 sessões</span>
+                <span class="metric-sub tabular-nums" id="home-today-next">Agenda livre hoje</span>
+              </article>
+              <article class="metric-card">
+                <span class="metric-label">Clientes ativos</span>
+                <span class="metric-value tabular-nums" id="home-clients-count">0 clientes</span>
+                <span class="metric-sub is-highlight tabular-nums" id="home-hours-total">0 h em saldo</span>
+              </article>
+            </div>
+          </div>
+        </div>
+
+        <div class="container">
+          <!-- Primary Access Cards -->
+          <section class="section-block">
+            <h2 class="headline-md">Acessos principais</h2>
+
+            <button type="button" class="card-interactive" data-nav="clients">
+              <div class="card-interactive-left">
+                <div class="card-icon-box is-primary-soft">
+                  <span class="icon icon-lg" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                  </span>
+                </div>
+                <div class="page-header-col">
+                  <span class="title-lg">Clientes</span>
+                  <span class="body-muted">Cadastrar, editar, somar pacotes (+10h / +20h) e idioma</span>
+                </div>
+              </div>
+              <span class="icon card-chevron" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              </span>
+            </button>
+
+            <button type="button" class="card-interactive" data-nav="calendar">
+              <div class="card-interactive-left">
+                <div class="card-icon-box is-primary">
+                  <span class="icon icon-lg" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                  </span>
+                </div>
+                <div class="page-header-col">
+                  <span class="title-lg">Calendário</span>
+                  <span class="body-muted">Selecionar um dia, agendar sessões e avisar por SMS</span>
+                </div>
+              </div>
+              <span class="icon card-chevron" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              </span>
+            </button>
+          </section>
+
+          <!-- Next Session Preview -->
+          <section class="section-block">
+            <div class="section-header-row">
+              <h2 class="headline-md">Próxima sessão</h2>
+              <button type="button" class="link-action" data-nav="calendar">Ver agenda</button>
+            </div>
+            <div id="home-next-session"></div>
+          </section>
+
+          <!-- Backup Shortcut -->
+          <section class="section-block">
+            <button type="button" class="card-shortcut" data-nav="backup">
+              <div class="card-interactive-left">
+                <span class="icon" style="color: var(--on-surface-variant);" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                </span>
+                <div class="page-header-col">
+                  <span class="title-md">Exportar / Importar dados</span>
+                  <span class="body-muted">Cópia de segurança ou troca de iPhone</span>
+                </div>
+              </div>
+              <span class="icon card-chevron" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              </span>
+            </button>
+          </section>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: CLIENTES ==================== -->
+      <section id="view-clients" class="view-panel" aria-label="Clientes">
+        <div class="container">
+          <div class="page-header">
+            <div class="page-header-col">
+              <h1 class="headline-lg">Clientes</h1>
+              <p class="body-muted" id="clients-count-subtitle">0 clientes cadastrados</p>
+            </div>
+            <button type="button" id="btn-new-client" class="btn btn-primary btn-sm">
+              <span class="icon icon-sm" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+              </span>
+              <span>Novo</span>
+            </button>
+          </div>
+
+          <!-- Client Create / Edit Form Card -->
+          <section class="card" id="client-form-card">
+            <div class="section-header-row">
+              <h2 class="headline-md" id="client-form-title">Novo cliente</h2>
+              <button type="button" id="btn-cancel-client-edit" class="link-action hidden" style="color: var(--on-surface-variant);">Cancelar</button>
+            </div>
+
+            <form id="client-form" class="form-stack" novalidate>
+              <input type="hidden" id="client-id" value="">
+
+              <label class="field">
+                <span class="field-label">Nome completo *</span>
+                <input id="client-name" type="text" class="input" required autocomplete="name" placeholder="Ex.: Lucas Weber">
+              </label>
+
+              <div class="form-grid-2">
+                <label class="field">
+                  <span class="field-label">Telefone (com DDI) *</span>
+                  <input id="client-phone" type="tel" class="input is-mono" required inputmode="tel" autocomplete="tel" placeholder="+41 79 342 18 90">
+                </label>
+
+                <label class="field">
+                  <span class="field-label">Saldo de horas *</span>
+                  <input id="client-hours" type="number" step="0.5" class="input is-mono tabular-nums" required inputmode="decimal" placeholder="10" value="10">
+                </label>
+              </div>
+
+              <fieldset class="chip-fieldset">
+                <legend class="field-label" style="margin-bottom: 4px;">Idioma preferido (para SMS) *</legend>
+                <div class="chip-grid" id="client-language-group">
+                  <label class="chip-option">
+                    <input type="radio" name="client-language" value="de">
+                    <span class="chip-pill">Alemão</span>
+                  </label>
+                  <label class="chip-option">
+                    <input type="radio" name="client-language" value="en">
+                    <span class="chip-pill">Inglês</span>
+                  </label>
+                  <label class="chip-option">
+                    <input type="radio" name="client-language" value="es">
+                    <span class="chip-pill">Espanhol</span>
+                  </label>
+                  <label class="chip-option">
+                    <input type="radio" name="client-language" value="pt" checked>
+                    <span class="chip-pill">Português</span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <button type="submit" id="btn-save-client" class="btn btn-primary btn-full">Salvar cliente</button>
+            </form>
+          </section>
+
+          <!-- Search & Client List -->
+          <section class="section-block">
+            <div class="section-header-row">
+              <h2 class="headline-md">Lista de clientes</h2>
+            </div>
+
+            <div class="search-wrap">
+              <span class="icon search-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              </span>
+              <input id="client-search" type="search" class="input" placeholder="Buscar por nome ou telefone..." aria-label="Buscar clientes">
+            </div>
+
+            <div id="clients-list" class="list-stack"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: CALENDÁRIO ==================== -->
+      <section id="view-calendar" class="view-panel" aria-label="Calendário">
+        <div class="container">
+          <div class="page-header">
+            <div class="page-header-col">
+              <h1 class="headline-lg">Calendário</h1>
+              <p class="body-muted">Selecione um dia para agendar sessões</p>
+            </div>
+            <button type="button" id="btn-cal-today" class="btn btn-secondary btn-xs">Hoje</button>
+          </div>
+
+          <!-- Monthly Calendar Grid -->
+          <section class="calendar-card" aria-label="Calendário mensal">
+            <div class="calendar-nav">
+              <h2 class="calendar-month-title" id="cal-month-label">--</h2>
+              <div class="calendar-nav-controls">
+                <button type="button" id="btn-cal-prev" class="btn-icon" aria-label="Mês anterior">
+                  <span class="icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                  </span>
+                </button>
+                <button type="button" id="btn-cal-next" class="btn-icon" aria-label="Próximo mês">
+                  <span class="icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div class="calendar-weekdays" aria-hidden="true">
+              <span class="calendar-weekday">Seg</span>
+              <span class="calendar-weekday">Ter</span>
+              <span class="calendar-weekday">Qua</span>
+              <span class="calendar-weekday">Qui</span>
+              <span class="calendar-weekday">Sex</span>
+              <span class="calendar-weekday">Sáb</span>
+              <span class="calendar-weekday">Dom</span>
+            </div>
+
+            <div class="calendar-grid" id="calendar-grid"></div>
+          </section>
+
+          <!-- Schedule Appointment Form -->
+          <section class="card">
+            <div class="section-header-row">
+              <h2 class="headline-md" id="cal-assign-heading">Agendar sessão</h2>
+              <span class="mono-sm tabular-nums" style="color: var(--primary);" id="cal-day-total">0 h agendadas</span>
+            </div>
+
+            <div id="cal-no-clients-notice" class="empty-state hidden">
+              <p class="empty-state-title">Nenhum cliente cadastrado ainda</p>
+              <p class="empty-state-desc">Cadastre seu primeiro cliente para começar a agendar sessões e descontar horas automaticamente.</p>
+              <button type="button" class="btn btn-primary btn-sm" data-nav="clients">Cadastrar cliente</button>
+            </div>
+
+            <form id="appointment-form" class="form-stack">
+              <label class="field">
+                <span class="field-label">Cliente *</span>
+                <select id="appt-client" class="select" required></select>
+              </label>
+
+              <div id="appt-zero-balance-alert" class="alert-banner is-warning hidden" role="alert">
+                <span class="icon icon-sm" style="margin-top: 1px;" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                </span>
+                <span id="appt-zero-balance-text"></span>
+              </div>
+
+              <div class="form-grid-2">
+                <label class="field">
+                  <span class="field-label">Horário *</span>
+                  <input id="appt-time" type="time" class="input is-mono tabular-nums" value="09:00" required>
+                </label>
+
+                <label class="field">
+                  <span class="field-label">Desconto no pacote</span>
+                  <input id="appt-deduct-display" type="text" class="input is-mono tabular-nums" value="-1 h" readonly disabled style="background-color: var(--surface-container-low); color: var(--on-surface-variant);">
+                </label>
+              </div>
+
+              <!-- Recurring Weekly Package Booking -->
+              <div class="recurring-box">
+                <label class="toggle-row" for="appt-recurring-toggle">
+                  <div class="page-header-col">
+                    <span class="field-label" style="font-size: 13px;">Repetir semanalmente (pacote)</span>
+                    <span class="field-hint">Agendar todo o pacote no mesmo dia e horário</span>
+                  </div>
+                  <span class="ios-switch">
+                    <input id="appt-recurring-toggle" type="checkbox">
+                    <span class="ios-switch-track" aria-hidden="true"></span>
+                  </span>
+                </label>
+
+                <div id="appt-recurring-options" class="recurring-options hidden">
+                  <div class="client-quick-bonuses">
+                    <button type="button" id="btn-recurring-all-balance" class="btn btn-bonus btn-xs">Usar todo o saldo</button>
+                    <button type="button" class="btn btn-secondary btn-xs" data-recurring-weeks="10">10 sem.</button>
+                    <button type="button" class="btn btn-secondary btn-xs" data-recurring-weeks="20">20 sem.</button>
+                  </div>
+
+                  <label class="field">
+                    <span class="field-label">Quantidade de semanas (sessões)</span>
+                    <input id="appt-recurring-weeks" type="number" min="2" max="52" step="1" inputmode="numeric" class="input is-mono tabular-nums" value="10">
+                  </label>
+
+                  <p id="appt-recurring-preview" class="recurring-preview tabular-nums"></p>
+                </div>
+              </div>
+
+              <label class="field">
+                <span class="field-label">Observação (opcional)</span>
+                <input id="appt-notes" type="text" class="input" placeholder="Ex.: Treino funcional, avaliação...">
+              </label>
+
+              <button type="submit" id="btn-save-appointment" class="btn btn-primary btn-full">Salvar agendamento (-1 h)</button>
+            </form>
+          </section>
+
+          <!-- Scheduled Sessions for Selected Day -->
+          <section class="section-block">
+            <h2 class="headline-md" id="cal-sessions-heading">Sessões do dia</h2>
+            <div id="cal-sessions-list" class="list-stack"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: DADOS (BACKUP) ==================== -->
+      <section id="view-backup" class="view-panel" aria-label="Dados e cópia de segurança">
+        <div class="container">
+          <div class="page-header-col">
+            <h1 class="headline-lg">Exportar / Importar</h1>
+            <p class="body-muted">Salve uma cópia de segurança em JSON dos seus clientes e agendamentos ou restaure seus dados em outro iPhone.</p>
+          </div>
+
+          <!-- Export Card -->
+          <section class="card">
+            <header class="card-interactive-left" style="align-items: flex-start;">
+              <div class="card-icon-box is-primary-soft">
+                <span class="icon icon-lg" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                </span>
+              </div>
+              <div class="page-header-col">
+                <h2 class="title-lg">Exportar dados</h2>
+                <p class="body-muted">Baixe um arquivo <strong>.json</strong> com todos os seus clientes, saldos de horas e agendamentos.</p>
+              </div>
+            </header>
+
+            <div class="summary-strip">
+              <div class="summary-cell">
+                <span class="label-md" style="color: var(--on-surface-variant);">Clientes</span>
+                <span class="mono-md tabular-nums" id="backup-clients-count">0 registros</span>
+              </div>
+              <div class="summary-cell">
+                <span class="label-md" style="color: var(--on-surface-variant);">Agendamentos</span>
+                <span class="mono-md tabular-nums" id="backup-appts-count">0 sessões</span>
+              </div>
+            </div>
+
+            <div class="form-stack" style="gap: var(--gutter-sm);">
+              <button type="button" id="btn-export-json" class="btn btn-primary btn-full">
+                <span class="icon icon-sm" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                </span>
+                <span>Exportar cópia de segurança (.json)</span>
+              </button>
+
+              <button type="button" id="btn-copy-json" class="btn btn-secondary btn-full">
+                <span class="icon icon-sm" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                </span>
+                <span>Copiar JSON para área de transferência</span>
+              </button>
+            </div>
+
+            <div id="export-feedback" class="alert-banner is-success hidden" role="status"></div>
+          </section>
+
+          <!-- Import Card -->
+          <section class="card">
+            <header class="card-interactive-left" style="align-items: flex-start;">
+              <div class="card-icon-box is-secondary-soft">
+                <span class="icon icon-lg" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                </span>
+              </div>
+              <div class="page-header-col">
+                <h2 class="title-lg">Importar de outro aparelho</h2>
+                <p class="body-muted">Selecione o arquivo <strong>.json</strong> salvo anteriormente ou cole o conteúdo exportado abaixo.</p>
+              </div>
+            </header>
+
+            <label class="dropzone" for="import-file-input">
+              <span class="icon dropzone-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              </span>
+              <span class="title-md">Selecionar arquivo JSON</span>
+              <span class="body-muted" id="import-file-name">Nenhum arquivo selecionado</span>
+              <input id="import-file-input" type="file" accept=".json,application/json" class="sr-only">
+            </label>
+
+            <label class="field">
+              <span class="field-label">Ou cole o código de backup JSON</span>
+              <textarea id="import-json-text" class="textarea is-mono" rows="4" placeholder='{"clients": [...], "appointments": [...]}'></textarea>
+            </label>
+
+            <button type="button" id="btn-import-json" class="btn btn-dark btn-full">
+              <span class="icon icon-sm" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </span>
+              <span>Restaurar dados</span>
+            </button>
+
+            <div id="import-feedback" class="alert-banner hidden" role="status"></div>
+          </section>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Fixed Bottom Navigation Bar (4 Tabs) -->
+    <nav class="bottom-nav" aria-label="Navegação principal">
+      <ul class="bottom-nav-list">
+        <li>
+          <button type="button" class="nav-tab is-active" data-nav="home" aria-current="page">
+            <span class="icon icon-lg" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            </span>
+            <span class="nav-tab-label">Início</span>
+          </button>
+        </li>
+        <li>
+          <button type="button" class="nav-tab" data-nav="clients">
+            <span class="icon icon-lg" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </span>
+            <span class="nav-tab-label">Clientes</span>
+          </button>
+        </li>
+        <li>
+          <button type="button" class="nav-tab" data-nav="calendar">
+            <span class="icon icon-lg" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </span>
+            <span class="nav-tab-label">Calendário</span>
+          </button>
+        </li>
+        <li>
+          <button type="button" class="nav-tab" data-nav="backup">
+            <span class="icon icon-lg" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            </span>
+            <span class="nav-tab-label">Dados</span>
+          </button>
+        </li>
+      </ul>
+    </nav>
+
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- 1. SMS Confirmation Modal (shown right after saving an appointment) -->
+  <div id="modal-sms" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-sms-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-icon-badge is-primary">
+          <span class="icon icon-lg" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          </span>
+        </div>
+        <button type="button" class="btn-icon" data-close-modal="modal-sms" aria-label="Fechar">
+          <span class="icon icon-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </span>
+        </button>
+      </div>
+
+      <h2 class="modal-title" id="modal-sms-title">Deseja informar o cliente sobre este agendamento por SMS?</h2>
+
+      <div class="sms-preview-box">
+        <div class="sms-preview-meta">
+          <span class="title-md" id="sms-modal-client-name">--</span>
+          <span class="badge badge-primary" id="sms-modal-lang">--</span>
+        </div>
+        <span class="mono-sm tabular-nums" style="color: var(--on-surface-variant);" id="sms-modal-phone">--</span>
+        <p class="sms-preview-text" id="sms-modal-message">--</p>
+      </div>
+
+      <div class="modal-actions-row">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-sms">Não</button>
+        <a id="sms-modal-confirm-link" href="#" class="btn btn-primary">Sim, enviar SMS</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Zero / Negative Balance Warning Modal -->
+  <div id="modal-zero-balance" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-zero-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-icon-badge is-warning">
+          <span class="icon icon-lg" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </span>
+        </div>
+        <button type="button" class="btn-icon" data-close-modal="modal-zero-balance" aria-label="Fechar">
+          <span class="icon icon-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </span>
+        </button>
+      </div>
+
+      <h2 class="modal-title" id="modal-zero-title">Saldo de horas zerado</h2>
+      <p class="modal-body-text" id="modal-zero-body">--</p>
+
+      <div class="modal-actions">
+        <button type="button" id="btn-confirm-zero-booking" class="btn btn-primary btn-full">Agendar mesmo assim</button>
+        <button type="button" class="btn btn-secondary btn-full" data-close-modal="modal-zero-balance">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Cancel Appointment & Refund Modal -->
+  <div id="modal-cancel-appt" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-cancel-appt-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-icon-badge is-error">
+          <span class="icon icon-lg" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="10" y1="14" x2="14" y2="18"/><line x1="14" y1="14" x2="10" y2="18"/></svg>
+          </span>
+        </div>
+        <button type="button" class="btn-icon" data-close-modal="modal-cancel-appt" aria-label="Fechar">
+          <span class="icon icon-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </span>
+        </button>
+      </div>
+
+      <h2 class="modal-title" id="modal-cancel-appt-title">Cancelar agendamento?</h2>
+      <p class="modal-body-text" id="modal-cancel-appt-body">--</p>
+
+      <div class="modal-actions">
+        <button type="button" id="btn-cancel-appt-refund" class="btn btn-primary btn-full">Sim, cancelar e devolver 1 h</button>
+        <button type="button" id="btn-cancel-appt-no-refund" class="btn btn-destructive btn-full">Cancelar sem devolver hora</button>
+        <button type="button" class="btn btn-secondary btn-full" data-close-modal="modal-cancel-appt">Manter agendamento</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Quick Manual Balance Modal -->
+  <div id="modal-balance" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-balance-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="page-header-col">
+          <h2 class="modal-title" id="modal-balance-title">Ajustar saldo de horas</h2>
+          <span class="body-muted" id="modal-balance-client-name">--</span>
+        </div>
+        <button type="button" class="btn-icon" data-close-modal="modal-balance" aria-label="Fechar">
+          <span class="icon icon-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </span>
+        </button>
+      </div>
+
+      <form id="balance-modal-form" class="form-stack">
+        <div class="client-quick-bonuses">
+          <button type="button" class="btn btn-bonus btn-sm" id="modal-balance-add-10">+10 h</button>
+          <button type="button" class="btn btn-bonus btn-sm" id="modal-balance-add-20">+20 h</button>
+        </div>
+
+        <label class="field">
+          <span class="field-label">Novo saldo manual (horas)</span>
+          <input id="modal-balance-input" type="number" step="0.5" inputmode="decimal" class="input is-mono tabular-nums" required>
+          <span class="field-hint">Aceita números inteiros, decimais (ex.: 8.5) ou negativos.</span>
+        </label>
+
+        <div class="modal-actions-row">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-balance">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar saldo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. Confirm Delete Client Modal -->
+  <div id="modal-delete-client" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-del-client-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-icon-badge is-error">
+          <span class="icon icon-lg" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          </span>
+        </div>
+        <button type="button" class="btn-icon" data-close-modal="modal-delete-client" aria-label="Fechar">
+          <span class="icon icon-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </span>
+        </button>
+      </div>
+
+      <h2 class="modal-title" id="modal-del-client-title">Excluir cliente?</h2>
+      <p class="modal-body-text" id="modal-del-client-body">--</p>
+
+      <div class="modal-actions-row">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-delete-client">Cancelar</button>
+        <button type="button" id="btn-confirm-delete-client" class="btn btn-destructive">Excluir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. Confirm Import Backup Modal -->
+  <div id="modal-confirm-import" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-import-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-icon-badge is-warning">
+          <span class="icon icon-lg" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </span>
+        </div>
+        <button type="button" class="btn-icon" data-close-modal="modal-confirm-import" aria-label="Fechar">
+          <span class="icon icon-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </span>
+        </button>
+      </div>
+
+      <h2 class="modal-title" id="modal-import-title">Restaurar cópia de segurança?</h2>
+      <p class="modal-body-text" id="modal-import-body">--</p>
+
+      <div class="modal-actions-row">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-confirm-import">Cancelar</button>
+        <button type="button" id="btn-confirm-import" class="btn btn-primary">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Banner -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Application Scripts (Vanilla JS, no bundler) -->
+  <script src="./js/db.js"></script>
+  <script src="./js/sms.js"></script>
+  <script src="./js/ui.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
