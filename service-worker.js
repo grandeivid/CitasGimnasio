@@ -1,4 +1,4 @@
-const CACHE_NAME = 'balancethegym-pwa-v3';
+const CACHE_NAME = 'balancethegym-pwa-v6';
 const FONT_CACHE_NAME = 'balancethegym-fonts-v1';
 
 const APP_SHELL_ASSETS = [

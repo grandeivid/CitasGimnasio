@@ -312,16 +312,16 @@
 
                 <label class="field">
                   <span class="field-label">Desconto no pacote</span>
-                  <input id="appt-deduct-display" type="text" class="input is-mono tabular-nums" value="-1 h" readonly disabled style="background-color: var(--surface-container-low); color: var(--on-surface-variant);">
+                  <input id="appt-deduct-display" type="text" class="input is-mono tabular-nums" value="No dia/horário" readonly disabled style="background-color: var(--surface-container-low); color: var(--on-surface-variant);">
                 </label>
               </div>
 
-              <!-- Recurring Weekly Package Booking -->
+              <!-- Recurring Weekly Booking (Package or 1 Year) -->
               <div class="recurring-box">
                 <label class="toggle-row" for="appt-recurring-toggle">
                   <div class="page-header-col">
-                    <span class="field-label" style="font-size: 13px;">Repetir semanalmente (pacote)</span>
-                    <span class="field-hint">Agendar todo o pacote no mesmo dia e horário</span>
+                    <span class="field-label" style="font-size: 13px;">Repetir semanalmente (pacote ou 1 ano)</span>
+                    <span class="field-hint">Agendar o mesmo dia e horário por várias semanas ou 1 ano</span>
                   </div>
                   <span class="ios-switch">
                     <input id="appt-recurring-toggle" type="checkbox">
@@ -332,6 +332,7 @@
                 <div id="appt-recurring-options" class="recurring-options hidden">
                   <div class="client-quick-bonuses">
                     <button type="button" id="btn-recurring-all-balance" class="btn btn-bonus btn-xs">Usar todo o saldo</button>
+                    <button type="button" class="btn btn-year btn-xs" data-recurring-weeks="52">1 ano (52 sem.)</button>
                     <button type="button" class="btn btn-secondary btn-xs" data-recurring-weeks="10">10 sem.</button>
                     <button type="button" class="btn btn-secondary btn-xs" data-recurring-weeks="20">20 sem.</button>
                   </div>
@@ -350,7 +351,7 @@
                 <input id="appt-notes" type="text" class="input" placeholder="Ex.: Treino funcional, avaliação...">
               </label>
 
-              <button type="submit" id="btn-save-appointment" class="btn btn-primary btn-full">Salvar agendamento (-1 h)</button>
+              <button type="submit" id="btn-save-appointment" class="btn btn-primary btn-full">Salvar agendamento</button>
             </form>
           </section>
 
@@ -579,6 +580,7 @@
 
       <div class="modal-actions">
         <button type="button" id="btn-cancel-appt-refund" class="btn btn-primary btn-full">Sim, cancelar e devolver 1 h</button>
+        <button type="button" id="btn-cancel-series-refund" class="btn btn-dark btn-full hidden">Cancelar esta e futuras</button>
         <button type="button" id="btn-cancel-appt-no-refund" class="btn btn-destructive btn-full">Cancelar sem devolver hora</button>
         <button type="button" class="btn btn-secondary btn-full" data-close-modal="modal-cancel-appt">Manter agendamento</button>
       </div>
