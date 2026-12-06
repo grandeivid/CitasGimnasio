@@ -53,6 +53,11 @@
     return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
   }
 
+  function formatShortDateWithYearPT(iso) {
+    const d = parseISODate(iso);
+    return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()}`;
+  }
+
   function formatLongDatePT(iso) {
     const d = parseISODate(iso);
     return `${d.getDate()} de ${MONTHS_FULL[d.getMonth()].toLowerCase()}`;
@@ -397,6 +402,10 @@
       const displayName = client ? client.name : appt.clientName;
       const langLabel = client ? global.BTG.sms.getLanguageLabel(client.language) : null;
       const endTime = formatEndTime(appt.time, appt.duration || 1);
+      const isDeducted = appt.deducted !== false;
+      const statusBadge = isDeducted
+        ? '<span class="badge badge-success">Descontada (-1 h)</span>'
+        : '<span class="badge badge-neutral">Agendada</span>';
 
       return `
         <article class="session-card">
@@ -404,6 +413,7 @@
             <div class="session-time-row">
               <span class="session-time tabular-nums">${escapeHtml(appt.time)} – ${escapeHtml(endTime)}</span>
               ${langLabel ? `<span class="badge badge-primary">${escapeHtml(langLabel)}</span>` : ''}
+              ${statusBadge}
             </div>
             <h3 class="title-md">${escapeHtml(displayName)}</h3>
             ${appt.notes ? `<p class="session-note">${escapeHtml(appt.notes)}</p>` : ''}
@@ -473,21 +483,35 @@
     }
 
     if (deductEl) {
-      deductEl.value = `-${count} h`;
+      deductEl.value = 'No dia/horário';
     }
 
     if (submitBtn) {
-      submitBtn.textContent = count > 1
-        ? `Agendar ${count} sessões (-${count} h)`
-        : 'Salvar agendamento (-1 h)';
+      if (count === 52) {
+        submitBtn.textContent = 'Agendar 1 ano · 52 sessões';
+      } else if (count > 1) {
+        submitBtn.textContent = `Agendar ${count} sessões`;
+      } else {
+        submitBtn.textContent = 'Salvar agendamento';
+      }
     }
+
+    document.querySelectorAll('[data-recurring-weeks]').forEach((btn) => {
+      const presetVal = Number(btn.getAttribute('data-recurring-weeks'));
+      btn.classList.toggle('is-active-preset', isRecurring && count === presetVal);
+    });
 
     if (previewEl && isRecurring && selectedDateISO) {
       const startDt = parseISODate(selectedDateISO);
       const weekdayLabel = WEEKDAYS_PLURAL_PT[startDt.getDay()];
       const endISO = global.BTG.db.addDaysISO(selectedDateISO, (count - 1) * 7);
+      const endDt = parseISODate(endISO);
+      const spansYears = startDt.getFullYear() !== endDt.getFullYear();
+      const startStr = spansYears ? formatShortDateWithYearPT(selectedDateISO) : formatShortDatePT(selectedDateISO);
+      const endStr = spansYears ? formatShortDateWithYearPT(endISO) : formatShortDatePT(endISO);
       const timeVal = (timeEl && timeEl.value) ? timeEl.value : '09:00';
-      previewEl.textContent = `${count} ${weekdayLabel} às ${timeVal} · ${formatShortDatePT(selectedDateISO)} até ${formatShortDatePT(endISO)} (-${count} h)`;
+      const durationTag = count === 52 ? ' (1 ano)' : '';
+      previewEl.textContent = `${count} ${weekdayLabel}${durationTag} às ${timeVal} · ${startStr} até ${endStr} · 1 h descontada em cada data`;
     }
 
     if (!alertEl || !alertTextEl) return;
@@ -497,17 +521,12 @@
     }
 
     const currentH = Number(selected.hours || 0);
-    if (currentH >= count) {
+    if (currentH > 0) {
       alertEl.classList.add('hidden');
       return;
     }
 
-    const nextH = global.BTG.db.roundHours(currentH - count);
-    if (count > 1) {
-      alertTextEl.textContent = `Atenção: ${selected.name} possui ${formatHours(currentH)} disponíveis. Agendar ${count} sessões deixará o saldo em ${formatHours(nextH)} (lembre-se de renovar o pacote).`;
-    } else {
-      alertTextEl.textContent = `Atenção: ${selected.name} está com saldo de ${formatHours(currentH)}. Você pode agendar mesmo assim — o saldo ficará em ${formatHours(nextH)} (lembre-se de renovar o pacote).`;
-    }
+    alertTextEl.textContent = `Atenção: ${selected.name} está com saldo de ${formatHours(currentH)}. Você pode agendar normalmente — 1 h será descontada automaticamente no dia e horário da sessão (lembre-se de renovar o pacote).`;
     alertEl.classList.remove('hidden');
   }
 

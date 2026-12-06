@@ -72,11 +72,8 @@
     document.getElementById('client-name').focus();
   }
 
-  function openSmsModalForAppointment(client, appointment, recurringCount) {
-    const count = Math.floor(Number(recurringCount) || 1);
-    const message = count > 1
-      ? sms.buildRecurringMessage(client.language, appointment.date, appointment.time, count)
-      : sms.buildMessage(client.language, appointment.date, appointment.time);
+  function openSmsModalForAppointment(client, appointment) {
+    const message = sms.buildMessage(client.language, appointment.date, appointment.time);
     const smsUrl = sms.buildIosSmsUrl(client.phone, message);
 
     document.getElementById('sms-modal-client-name').textContent = client.name;
@@ -90,10 +87,28 @@
     ui.openModal('modal-sms');
   }
 
+  let isProcessingDue = false;
+
+  async function syncDueDeductions(shouldRefreshIfChanged) {
+    if (isProcessingDue) return 0;
+    isProcessingDue = true;
+    try {
+      const result = await db.processDueAppointments();
+      if (result.processedCount > 0 && shouldRefreshIfChanged) {
+        await refreshAll();
+      }
+      return result.processedCount;
+    } catch (_err) {
+      return 0;
+    } finally {
+      isProcessingDue = false;
+    }
+  }
+
   async function executeBooking(bookingPayload) {
     try {
       const count = Math.max(1, Math.floor(Number(bookingPayload.count) || 1));
-      const { appointments, client } = await db.createRecurringAppointmentsAndDeduct({
+      const { appointments, client } = await db.createRecurringAppointments({
         clientId: bookingPayload.clientId,
         startDate: bookingPayload.date,
         time: bookingPayload.time,
@@ -101,25 +116,34 @@
         count
       });
 
+      // Immediately reconcile if any booked appointment is already at or past current time
+      const processedNow = await syncDueDeductions(false);
+
       document.getElementById('appt-notes').value = '';
       const recurringToggle = document.getElementById('appt-recurring-toggle');
       if (recurringToggle) recurringToggle.checked = false;
 
       await refreshAll();
 
-      const remaining = ui.formatHours(client.hours);
-      const label = count > 1
-        ? `${count} sessões agendadas (-${count} h)`
-        : 'Sessão agendada (-1 h)';
+      const updatedClient = state.clients.find((c) => c.id === client.id) || client;
+      const remaining = ui.formatHours(updatedClient.hours);
 
-      if (client.hours < 0) {
-        ui.showToast(`${label}! Saldo de ${client.name}: ${remaining} (renovar pacote)`, 'warning');
+      if (processedNow > 0) {
+        const msg = count > 1
+          ? `${count} sessões agendadas (${processedNow} já descontada). Saldo: ${remaining}`
+          : `Sessão registrada (-1 h descontada). Saldo: ${remaining}`;
+        ui.showToast(msg, updatedClient.hours < 0 ? 'warning' : 'success');
       } else {
-        ui.showToast(`${label}. Saldo: ${remaining}`, 'success');
+        const msg = count > 1
+          ? `${count} sessões agendadas! Desconto automático no dia e horário de cada uma.`
+          : 'Sessão agendada! 1 h será descontada automaticamente no dia e horário.';
+        ui.showToast(msg, 'success');
       }
 
-      // Prompt trainer to send SMS in the client's preferred language
-      openSmsModalForAppointment(client, appointments[0], count);
+      // Only prompt to send SMS for single-session bookings (no SMS when recurring option is checked)
+      if (count === 1) {
+        openSmsModalForAppointment(updatedClient, appointments[0]);
+      }
     } catch (err) {
       ui.showToast(err.message || 'Erro ao salvar agendamento.', 'error');
     }
@@ -132,6 +156,7 @@
         const targetView = navTrigger.getAttribute('data-nav');
         state.currentView = targetView;
         ui.switchView(targetView);
+        syncDueDeductions(true);
         return;
       }
 
@@ -478,21 +503,14 @@
         count
       };
 
-      // If client does not have enough hours (0/negative for single, or < count for recurring), warn but allow booking
+      // Warn when client currently has 0 or negative hours, while still allowing booking
       const currentH = Number(client.hours || 0);
-      if (currentH < count) {
-        const nextH = db.roundHours(currentH - count);
+      if (currentH <= 0) {
         state.pendingBooking = payload;
-        if (count > 1) {
-          document.getElementById('modal-zero-title').textContent = 'Saldo insuficiente para o pacote';
-          document.getElementById('modal-zero-body').textContent =
-            `${client.name} possui atualmente ${ui.formatHours(currentH)} disponíveis. Agendar ${count} sessões semanais deixará o saldo em ${ui.formatHours(nextH)}. Deseja agendar mesmo assim?`;
-        } else {
-          document.getElementById('modal-zero-title').textContent =
-            currentH < 0 ? 'Cliente com saldo negativo' : 'Cliente sem saldo de horas';
-          document.getElementById('modal-zero-body').textContent =
-            `${client.name} possui atualmente ${ui.formatHours(currentH)} disponíveis. Deseja agendar mesmo assim? O saldo ficará em ${ui.formatHours(nextH)} — lembre-se de avisar para renovar o pacote.`;
-        }
+        document.getElementById('modal-zero-title').textContent =
+          currentH < 0 ? 'Cliente com saldo negativo' : 'Cliente sem saldo de horas';
+        document.getElementById('modal-zero-body').textContent =
+          `${client.name} possui atualmente ${ui.formatHours(currentH)} disponíveis. Deseja agendar mesmo assim? As horas serão descontadas automaticamente no dia e horário da sessão — lembre-se de avisar para renovar o pacote.`;
         ui.openModal('modal-zero-balance');
         return;
       }
@@ -534,15 +552,42 @@
         const ddmm = sms.formatDateDDMM(appt.date);
         const clientName = client ? client.name : appt.clientName;
         const refundBtn = document.getElementById('btn-cancel-appt-refund');
+        const noRefundBtn = document.getElementById('btn-cancel-appt-no-refund');
+        const seriesBtn = document.getElementById('btn-cancel-series-refund');
+        const wasDeducted = appt.deducted !== false;
 
-        if (client) {
+        const futureSeriesAppts = appt.seriesId
+          ? state.appointments.filter((a) => a.seriesId === appt.seriesId && a.date >= appt.date)
+          : [appt];
+        const futureSeriesCount = futureSeriesAppts.length;
+        const seriesDeductedCount = futureSeriesAppts.filter((a) => a.deducted !== false).length;
+
+        if (wasDeducted && client) {
           document.getElementById('modal-cancel-appt-body').textContent =
-            `Sessão com ${clientName} em ${ddmm} às ${appt.time}. Deseja devolver 1 hora ao saldo disponível do cliente?`;
+            `Sessão com ${clientName} em ${ddmm} às ${appt.time} (1 h já descontada). Deseja devolver 1 hora ao saldo disponível do cliente?`;
           refundBtn.classList.remove('hidden');
+          noRefundBtn.textContent = 'Cancelar sem devolver hora';
+        } else if (!wasDeducted) {
+          document.getElementById('modal-cancel-appt-body').textContent =
+            `Sessão agendada com ${clientName} em ${ddmm} às ${appt.time}. Como ainda não chegou o horário, nenhuma hora foi descontada do saldo.`;
+          refundBtn.classList.add('hidden');
+          noRefundBtn.textContent = 'Cancelar agendamento';
         } else {
           document.getElementById('modal-cancel-appt-body').textContent =
             `Deseja remover a sessão de ${clientName} em ${ddmm} às ${appt.time}?`;
           refundBtn.classList.add('hidden');
+          noRefundBtn.textContent = 'Remover agendamento';
+        }
+
+        if (seriesBtn) {
+          if (futureSeriesCount > 1) {
+            seriesBtn.textContent = client && seriesDeductedCount > 0
+              ? `Cancelar esta e próximas (${futureSeriesCount} sessões · +${seriesDeductedCount} h)`
+              : `Cancelar esta e próximas (${futureSeriesCount} sessões)`;
+            seriesBtn.classList.remove('hidden');
+          } else {
+            seriesBtn.classList.add('hidden');
+          }
         }
 
         ui.openModal('modal-cancel-appt');
@@ -570,6 +615,28 @@
 
     document.getElementById('btn-cancel-appt-refund').addEventListener('click', () => {
       handleCancelAppointment(true);
+    });
+
+    document.getElementById('btn-cancel-series-refund').addEventListener('click', async () => {
+      if (!state.pendingCancelApptId) return;
+      const apptId = state.pendingCancelApptId;
+      state.pendingCancelApptId = null;
+      ui.closeModal('modal-cancel-appt');
+
+      try {
+        const result = await db.deleteAppointmentSeriesFromDate(apptId, true);
+        await refreshAll();
+        if (result.refundedCount > 0 && result.client) {
+          ui.showToast(
+            `${result.deletedCount} sessões canceladas e +${result.refundedCount} h devolvidas a ${result.client.name}.`,
+            'success'
+          );
+        } else {
+          ui.showToast(`${result.deletedCount} sessões canceladas.`, 'success');
+        }
+      } catch (err) {
+        ui.showToast(err.message || 'Erro ao cancelar série de agendamentos.', 'error');
+      }
     });
 
     document.getElementById('btn-cancel-appt-no-refund').addEventListener('click', () => {
@@ -682,6 +749,7 @@
 
       try {
         const res = await db.importAll(payload.clients, payload.appointments);
+        await syncDueDeductions(false);
         fileInput.value = '';
         fileNameLabel.textContent = 'Nenhum arquivo selecionado';
         jsonTextarea.value = '';
@@ -715,10 +783,22 @@
 
     try {
       await db.openDB();
+      await syncDueDeductions(false);
       await refreshAll();
     } catch (err) {
       ui.showToast('Erro ao inicializar banco de dados local.', 'error');
     }
+
+    // Automatically check for due appointments every 30s and whenever the PWA returns to foreground
+    setInterval(() => syncDueDeductions(true), 30000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        ui.updateHeaderDateAndStatus();
+        syncDueDeductions(true);
+      }
+    });
+    window.addEventListener('focus', () => syncDueDeductions(true));
+    window.addEventListener('pageshow', () => syncDueDeductions(true));
 
     registerServiceWorker();
   }

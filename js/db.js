@@ -187,8 +187,23 @@
     return `${yy}-${mm}-${dd}`;
   }
 
-  async function createAppointmentAndDeduct({ clientId, date, time, notes }) {
-    const res = await createRecurringAppointmentsAndDeduct({
+  function getAppointmentTimestamp(dateISO, timeHHMM) {
+    const dParts = String(dateISO || '').split('-').map(Number);
+    const tParts = String(timeHHMM || '00:00').split(':').map(Number);
+    if (dParts.length !== 3) return Number.POSITIVE_INFINITY;
+    return new Date(
+      dParts[0],
+      dParts[1] - 1,
+      dParts[2],
+      tParts[0] || 0,
+      tParts[1] || 0,
+      0,
+      0
+    ).getTime();
+  }
+
+  async function createAppointment({ clientId, date, time, notes }) {
+    const res = await createRecurringAppointments({
       clientId,
       startDate: date,
       time,
@@ -198,7 +213,7 @@
     return { appointment: res.appointments[0], client: res.client };
   }
 
-  async function createRecurringAppointmentsAndDeduct({ clientId, startDate, time, notes, count }) {
+  async function createRecurringAppointments({ clientId, startDate, time, notes, count }) {
     const totalSessions = Math.max(1, Math.floor(Number(count) || 1));
     const db = await openDB();
     const tx = db.transaction([STORE_CLIENTS, STORE_APPOINTMENTS], 'readwrite');
@@ -226,18 +241,69 @@
         duration: 1,
         notes: cleanNotes,
         seriesId,
+        deducted: false,
+        deductedAt: null,
         createdAt: now
       };
       appointments.push(appointment);
       apptStore.put(appointment);
     }
 
-    client.hours = roundHours(Number(client.hours || 0) - totalSessions);
-    client.updatedAt = now;
-    clientStore.put(client);
-
     await txDone(tx);
     return { appointments, client };
+  }
+
+  /**
+   * Automatically deducts 1 hour for every appointment whose scheduled date & time
+   * has arrived (<= now) and that has not been deducted yet (deducted === false).
+   * Runs inside a single atomic IndexedDB transaction for strict idempotency.
+   */
+  async function processDueAppointments(referenceTimeMs) {
+    const nowMs = typeof referenceTimeMs === 'number' ? referenceTimeMs : Date.now();
+    const db = await openDB();
+    const tx = db.transaction([STORE_CLIENTS, STORE_APPOINTMENTS], 'readwrite');
+    const clientStore = tx.objectStore(STORE_CLIENTS);
+    const apptStore = tx.objectStore(STORE_APPOINTMENTS);
+
+    const allAppts = await reqToPromise(apptStore.getAll());
+    const dueAppts = allAppts.filter(
+      (a) => a.deducted === false && getAppointmentTimestamp(a.date, a.time) <= nowMs
+    );
+
+    if (dueAppts.length === 0) {
+      await txDone(tx);
+      return { processedCount: 0 };
+    }
+
+    const nowISO = new Date(nowMs).toISOString();
+    const clientCache = new Map();
+
+    for (const appt of dueAppts) {
+      appt.deducted = true;
+      appt.deductedAt = nowISO;
+      apptStore.put(appt);
+
+      if (appt.clientId) {
+        let client = clientCache.get(appt.clientId);
+        if (client === undefined) {
+          client = (await reqToPromise(clientStore.get(appt.clientId))) || null;
+          clientCache.set(appt.clientId, client);
+        }
+        if (client) {
+          client.hours = roundHours(Number(client.hours || 0) - Number(appt.duration || 1));
+          client.updatedAt = nowISO;
+        }
+      }
+    }
+
+    for (const client of clientCache.values()) {
+      if (client) {
+        clientStore.put(client);
+      }
+    }
+
+    await txDone(tx);
+    return { processedCount: dueAppts.length };
   }
 
   async function deleteAppointment(appointmentId, refundHour) {
@@ -256,7 +322,7 @@
     let refunded = false;
     let updatedClient = null;
 
-    if (refundHour && appt.clientId) {
+    if (refundHour && appt.deducted !== false && appt.clientId) {
       const client = await reqToPromise(clientStore.get(appt.clientId));
       if (client) {
         client.hours = roundHours(Number(client.hours || 0) + 1);
@@ -269,6 +335,44 @@
 
     await txDone(tx);
     return { deleted: true, refunded, client: updatedClient };
+  }
+
+  async function deleteAppointmentSeriesFromDate(appointmentId, refundHours) {
+    const db = await openDB();
+    const tx = db.transaction([STORE_CLIENTS, STORE_APPOINTMENTS], 'readwrite');
+    const clientStore = tx.objectStore(STORE_CLIENTS);
+    const apptStore = tx.objectStore(STORE_APPOINTMENTS);
+
+    const target = await reqToPromise(apptStore.get(appointmentId));
+    if (!target) {
+      return { deletedCount: 0, refundedCount: 0, client: null };
+    }
+
+    const allAppts = await reqToPromise(apptStore.getAll());
+    const toDelete = target.seriesId
+      ? allAppts.filter((a) => a.seriesId === target.seriesId && a.date >= target.date)
+      : [target];
+
+    for (const item of toDelete) {
+      apptStore.delete(item.id);
+    }
+
+    const alreadyDeductedCount = toDelete.filter((item) => item.deducted !== false).length;
+    let refundedCount = 0;
+    let updatedClient = null;
+    if (refundHours && target.clientId && alreadyDeductedCount > 0) {
+      const client = await reqToPromise(clientStore.get(target.clientId));
+      if (client) {
+        client.hours = roundHours(Number(client.hours || 0) + alreadyDeductedCount);
+        client.updatedAt = new Date().toISOString();
+        clientStore.put(client);
+        refundedCount = alreadyDeductedCount;
+        updatedClient = client;
+      }
+    }
+
+    await txDone(tx);
+    return { deletedCount: toDelete.length, refundedCount, client: updatedClient };
   }
 
   async function exportAll() {
@@ -328,6 +432,10 @@
         time: String(a.time),
         duration: 1,
         notes: String(a.notes || '').trim(),
+        seriesId: a.seriesId ? String(a.seriesId) : null,
+        // Preserve explicit boolean; legacy backups created before deferred deduction are treated as already deducted
+        deducted: typeof a.deducted === 'boolean' ? a.deducted : true,
+        deductedAt: a.deductedAt || null,
         createdAt: a.createdAt || now
       }));
 
@@ -369,9 +477,12 @@
     getAllAppointments,
     getAppointmentsByDate,
     addDaysISO,
-    createAppointmentAndDeduct,
-    createRecurringAppointmentsAndDeduct,
+    getAppointmentTimestamp,
+    createAppointment,
+    createRecurringAppointments,
+    processDueAppointments,
     deleteAppointment,
+    deleteAppointmentSeriesFromDate,
     exportAll,
     validateBackup,
     importAll
