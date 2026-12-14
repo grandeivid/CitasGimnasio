@@ -145,7 +145,15 @@
     const nowTime = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
 
     const todayAppts = appointments.filter((a) => a.date === todayISO);
-    const totalHours = clients.reduce((sum, c) => sum + Number(c.hours || 0), 0);
+    const seenPacks = new Set();
+    let totalHours = 0;
+    for (const c of clients) {
+      if (c.sharedPackId) {
+        if (seenPacks.has(c.sharedPackId)) continue;
+        seenPacks.add(c.sharedPackId);
+      }
+      totalHours += Number(c.hours || 0);
+    }
 
     const todayCountEl = document.getElementById('home-today-count');
     const todayNextEl = document.getElementById('home-today-next');
@@ -204,6 +212,38 @@
     `;
   }
 
+  function renderSharedPartnerSelect(clients, editingClientId) {
+    const selectEl = document.getElementById('client-shared-with');
+    const hintEl = document.getElementById('client-shared-hint');
+    if (!selectEl) return;
+
+    const editingClient = editingClientId
+      ? clients.find((c) => c.id === editingClientId)
+      : null;
+    const currentPartner = editingClient
+      ? global.BTG.db.getSharedPartner(clients, editingClient)
+      : null;
+
+    const eligible = clients.filter((c) => {
+      if (editingClient && c.id === editingClient.id) return false;
+      if (!c.sharedPackId) return true;
+      return Boolean(currentPartner && c.id === currentPartner.id);
+    });
+
+    let optionsHtml = '<option value="">Não compartilhar (pacote individual)</option>';
+    optionsHtml += eligible.map((c) => {
+      const tag = currentPartner && c.id === currentPartner.id ? ' · atual' : '';
+      return `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${escapeHtml(formatHours(c.hours))}${tag})</option>`;
+    }).join('');
+
+    selectEl.innerHTML = optionsHtml;
+    selectEl.value = currentPartner ? currentPartner.id : '';
+
+    if (hintEl) {
+      hintEl.classList.toggle('hidden', !selectEl.value);
+    }
+  }
+
   function renderClients(clients, searchQuery) {
     const subtitle = document.getElementById('clients-count-subtitle');
     subtitle.textContent = clients.length === 1
@@ -243,6 +283,7 @@
     listEl.innerHTML = filtered.map((client) => {
       const hours = Number(client.hours || 0);
       const langLabel = global.BTG.sms.getLanguageLabel(client.language);
+      const partner = global.BTG.db.getSharedPartner(clients, client);
       let balanceClass = '';
       let statusNote = '';
 
@@ -254,6 +295,15 @@
         statusNote = 'Saldo baixo · Renovar em breve';
       }
 
+      const sharedBadgeHtml = partner ? `
+        <div class="shared-pack-pill">
+          <span class="icon icon-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          </span>
+          <span>Pacote compartilhado com ${escapeHtml(partner.name)}</span>
+        </div>
+      ` : '';
+
       return `
         <article class="card" data-client-card="${escapeHtml(client.id)}">
           <header class="client-card-header">
@@ -264,9 +314,11 @@
             <span class="badge badge-primary">${escapeHtml(langLabel)}</span>
           </header>
 
+          ${sharedBadgeHtml}
+
           <div class="balance-box ${balanceClass}">
             <div class="balance-left">
-              <span class="balance-caption">Horas disponíveis</span>
+              <span class="balance-caption">${partner ? 'Saldo compartilhado' : 'Horas disponíveis'}</span>
               ${statusNote ? `<span class="balance-status-note">${escapeHtml(statusNote)}</span>` : ''}
             </div>
             <span class="balance-value tabular-nums">${escapeHtml(formatHours(hours))}</span>
@@ -364,7 +416,8 @@
       noClientsEl.classList.add('hidden');
       selectEl.innerHTML = clients.map((c) => {
         const h = Number(c.hours || 0);
-        const suffix = h <= 0 ? `${formatHours(h)} · sem saldo` : `${formatHours(h)}`;
+        const sharedTag = c.sharedPackId ? ' · comp.' : '';
+        const suffix = h <= 0 ? `${formatHours(h)} · sem saldo${sharedTag}` : `${formatHours(h)}${sharedTag}`;
         return `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${escapeHtml(suffix)})</option>`;
       }).join('');
 
@@ -555,6 +608,7 @@
     updateHeaderDateAndStatus,
     switchView,
     renderHome,
+    renderSharedPartnerSelect,
     renderClients,
     renderCalendar,
     getBookingCountFromUI,

@@ -91,23 +91,70 @@
     return reqToPromise(tx.objectStore(STORE_CLIENTS).get(id));
   }
 
+  function getSharedPartner(clients, client) {
+    if (!client || !client.sharedPackId || !Array.isArray(clients)) return null;
+    return clients.find((c) => c.id !== client.id && c.sharedPackId === client.sharedPackId) || null;
+  }
+
   async function saveClient(data) {
     const db = await openDB();
     const tx = db.transaction(STORE_CLIENTS, 'readwrite');
     const store = tx.objectStore(STORE_CLIENTS);
 
     const now = new Date().toISOString();
-    let existing = null;
-    if (data.id) {
-      existing = await reqToPromise(store.get(data.id));
+    const allClients = await reqToPromise(store.getAll());
+    const existing = data.id ? (allClients.find((c) => c.id === data.id) || null) : null;
+    const recordId = existing ? existing.id : generateId('cli');
+    const hoursValue = roundHours(data.hours);
+    const requestedPartnerId = data.sharedWithClientId ? String(data.sharedWithClientId).trim() : '';
+
+    const oldPackId = existing ? (existing.sharedPackId || null) : null;
+    const targetPartner = requestedPartnerId && requestedPartnerId !== recordId
+      ? (allClients.find((c) => c.id === requestedPartnerId) || null)
+      : null;
+
+    // 1. If client previously belonged to a shared pack and is unlinking or switching partners,
+    //    cleanly detach former partner(s) so they keep their balance as an individual pack.
+    if (oldPackId && (!targetPartner || targetPartner.sharedPackId !== oldPackId)) {
+      const formerPartners = allClients.filter((c) => c.id !== recordId && c.sharedPackId === oldPackId);
+      if (formerPartners.length === 1) {
+        formerPartners[0].sharedPackId = null;
+        formerPartners[0].updatedAt = now;
+        store.put(formerPartners[0]);
+      }
+    }
+
+    let finalPackId = null;
+    if (targetPartner) {
+      // If targetPartner was previously linked to a different 3rd client, detach that 3rd client cleanly
+      if (targetPartner.sharedPackId && targetPartner.sharedPackId !== oldPackId) {
+        const thirdClients = allClients.filter(
+          (c) => c.id !== targetPartner.id && c.id !== recordId && c.sharedPackId === targetPartner.sharedPackId
+        );
+        if (thirdClients.length === 1) {
+          thirdClients[0].sharedPackId = null;
+          thirdClients[0].updatedAt = now;
+          store.put(thirdClients[0]);
+        }
+      }
+
+      finalPackId = (oldPackId && targetPartner.sharedPackId === oldPackId)
+        ? oldPackId
+        : generateId('pack');
+
+      targetPartner.sharedPackId = finalPackId;
+      targetPartner.hours = hoursValue;
+      targetPartner.updatedAt = now;
+      store.put(targetPartner);
     }
 
     const record = {
-      id: existing ? existing.id : generateId('cli'),
+      id: recordId,
       name: String(data.name || '').trim(),
       phone: String(data.phone || '').trim(),
-      hours: roundHours(data.hours),
+      hours: hoursValue,
       language: normalizeLanguage(data.language),
+      sharedPackId: finalPackId,
       createdAt: existing ? existing.createdAt : now,
       updatedAt: now
     };
@@ -122,14 +169,27 @@
     const tx = db.transaction(STORE_CLIENTS, 'readwrite');
     const store = tx.objectStore(STORE_CLIENTS);
 
-    const client = await reqToPromise(store.get(clientId));
+    const allClients = await reqToPromise(store.getAll());
+    const client = allClients.find((c) => c.id === clientId);
     if (!client) {
       throw new Error('Cliente não encontrado.');
     }
 
-    client.hours = roundHours(Number(client.hours || 0) + Number(delta || 0));
-    client.updatedAt = new Date().toISOString();
+    const now = new Date().toISOString();
+    const updatedHours = roundHours(Number(client.hours || 0) + Number(delta || 0));
+    client.hours = updatedHours;
+    client.updatedAt = now;
     store.put(client);
+
+    if (client.sharedPackId) {
+      for (const other of allClients) {
+        if (other.id !== client.id && other.sharedPackId === client.sharedPackId) {
+          other.hours = updatedHours;
+          other.updatedAt = now;
+          store.put(other);
+        }
+      }
+    }
 
     await txDone(tx);
     return client;
@@ -140,14 +200,27 @@
     const tx = db.transaction(STORE_CLIENTS, 'readwrite');
     const store = tx.objectStore(STORE_CLIENTS);
 
-    const client = await reqToPromise(store.get(clientId));
+    const allClients = await reqToPromise(store.getAll());
+    const client = allClients.find((c) => c.id === clientId);
     if (!client) {
       throw new Error('Cliente não encontrado.');
     }
 
-    client.hours = roundHours(newHours);
-    client.updatedAt = new Date().toISOString();
+    const now = new Date().toISOString();
+    const updatedHours = roundHours(newHours);
+    client.hours = updatedHours;
+    client.updatedAt = now;
     store.put(client);
+
+    if (client.sharedPackId) {
+      for (const other of allClients) {
+        if (other.id !== client.id && other.sharedPackId === client.sharedPackId) {
+          other.hours = updatedHours;
+          other.updatedAt = now;
+          store.put(other);
+        }
+      }
+    }
 
     await txDone(tx);
     return client;
@@ -156,7 +229,23 @@
   async function deleteClient(clientId) {
     const db = await openDB();
     const tx = db.transaction(STORE_CLIENTS, 'readwrite');
-    tx.objectStore(STORE_CLIENTS).delete(clientId);
+    const store = tx.objectStore(STORE_CLIENTS);
+
+    const allClients = await reqToPromise(store.getAll());
+    const target = allClients.find((c) => c.id === clientId);
+
+    if (target && target.sharedPackId) {
+      const remainingPartners = allClients.filter(
+        (c) => c.id !== clientId && c.sharedPackId === target.sharedPackId
+      );
+      if (remainingPartners.length === 1) {
+        remainingPartners[0].sharedPackId = null;
+        remainingPartners[0].updatedAt = new Date().toISOString();
+        store.put(remainingPartners[0]);
+      }
+    }
+
+    store.delete(clientId);
     await txDone(tx);
   }
 
@@ -276,7 +365,17 @@
     }
 
     const nowISO = new Date(nowMs).toISOString();
-    const clientCache = new Map();
+    const allClients = await reqToPromise(clientStore.getAll());
+    const clientById = new Map(allClients.map((c) => [c.id, c]));
+    const packMembers = new Map();
+    for (const c of allClients) {
+      if (c.sharedPackId) {
+        if (!packMembers.has(c.sharedPackId)) packMembers.set(c.sharedPackId, []);
+        packMembers.get(c.sharedPackId).push(c);
+      }
+    }
+
+    const modifiedClients = new Set();
 
     for (const appt of dueAppts) {
       appt.deducted = true;
@@ -284,22 +383,24 @@
       apptStore.put(appt);
 
       if (appt.clientId) {
-        let client = clientCache.get(appt.clientId);
-        if (client === undefined) {
-          client = (await reqToPromise(clientStore.get(appt.clientId))) || null;
-          clientCache.set(appt.clientId, client);
-        }
+        const client = clientById.get(appt.clientId);
         if (client) {
-          client.hours = roundHours(Number(client.hours || 0) - Number(appt.duration || 1));
-          client.updatedAt = nowISO;
+          const deduct = Number(appt.duration || 1);
+          const targets = (client.sharedPackId && packMembers.get(client.sharedPackId))
+            ? packMembers.get(client.sharedPackId)
+            : [client];
+
+          for (const member of targets) {
+            member.hours = roundHours(Number(member.hours || 0) - deduct);
+            member.updatedAt = nowISO;
+            modifiedClients.add(member);
+          }
         }
       }
     }
 
-    for (const client of clientCache.values()) {
-      if (client) {
-        clientStore.put(client);
-      }
+    for (const client of modifiedClients) {
+      clientStore.put(client);
     }
 
     await txDone(tx);
@@ -323,11 +424,25 @@
     let updatedClient = null;
 
     if (refundHour && appt.deducted !== false && appt.clientId) {
-      const client = await reqToPromise(clientStore.get(appt.clientId));
+      const allClients = await reqToPromise(clientStore.getAll());
+      const client = allClients.find((c) => c.id === appt.clientId);
       if (client) {
-        client.hours = roundHours(Number(client.hours || 0) + 1);
-        client.updatedAt = new Date().toISOString();
+        const now = new Date().toISOString();
+        const newHours = roundHours(Number(client.hours || 0) + 1);
+        client.hours = newHours;
+        client.updatedAt = now;
         clientStore.put(client);
+
+        if (client.sharedPackId) {
+          for (const other of allClients) {
+            if (other.id !== client.id && other.sharedPackId === client.sharedPackId) {
+              other.hours = newHours;
+              other.updatedAt = now;
+              clientStore.put(other);
+            }
+          }
+        }
+
         refunded = true;
         updatedClient = client;
       }
@@ -361,11 +476,25 @@
     let refundedCount = 0;
     let updatedClient = null;
     if (refundHours && target.clientId && alreadyDeductedCount > 0) {
-      const client = await reqToPromise(clientStore.get(target.clientId));
+      const allClients = await reqToPromise(clientStore.getAll());
+      const client = allClients.find((c) => c.id === target.clientId);
       if (client) {
-        client.hours = roundHours(Number(client.hours || 0) + alreadyDeductedCount);
-        client.updatedAt = new Date().toISOString();
+        const now = new Date().toISOString();
+        const newHours = roundHours(Number(client.hours || 0) + alreadyDeductedCount);
+        client.hours = newHours;
+        client.updatedAt = now;
         clientStore.put(client);
+
+        if (client.sharedPackId) {
+          for (const other of allClients) {
+            if (other.id !== client.id && other.sharedPackId === client.sharedPackId) {
+              other.hours = newHours;
+              other.updatedAt = now;
+              clientStore.put(other);
+            }
+          }
+        }
+
         refundedCount = alreadyDeductedCount;
         updatedClient = client;
       }
@@ -417,6 +546,7 @@
         phone: String(c.phone || c.telefono || '').trim(),
         hours: roundHours(c.hours !== undefined ? c.hours : c.horas),
         language: normalizeLanguage(c.language || c.idioma),
+        sharedPackId: c.sharedPackId ? String(c.sharedPackId) : null,
         createdAt: c.createdAt || now,
         updatedAt: c.updatedAt || now
       }));
@@ -470,6 +600,7 @@
     normalizeLanguage,
     getAllClients,
     getClient,
+    getSharedPartner,
     saveClient,
     adjustClientHours,
     setClientHours,

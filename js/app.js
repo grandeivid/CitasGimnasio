@@ -32,6 +32,8 @@
 
     ui.renderHome(state.clients, state.appointments);
     ui.renderClients(state.clients, state.searchQuery);
+    const editingId = document.getElementById('client-id') ? document.getElementById('client-id').value : '';
+    ui.renderSharedPartnerSelect(state.clients, editingId || null);
     ui.renderCalendar(
       state.calYear,
       state.calMonth,
@@ -48,6 +50,7 @@
     document.getElementById('client-hours').value = '10';
     const ptRadio = document.querySelector('input[name="client-language"][value="pt"]');
     if (ptRadio) ptRadio.checked = true;
+    ui.renderSharedPartnerSelect(state.clients, null);
     document.getElementById('client-form-title').textContent = 'Novo cliente';
     document.getElementById('btn-save-client').textContent = 'Salvar cliente';
     document.getElementById('btn-cancel-client-edit').classList.add('hidden');
@@ -63,6 +66,7 @@
     document.getElementById('client-hours').value = String(client.hours);
     const radio = document.querySelector(`input[name="client-language"][value="${client.language}"]`);
     if (radio) radio.checked = true;
+    ui.renderSharedPartnerSelect(state.clients, client.id);
 
     document.getElementById('client-form-title').textContent = 'Editar cliente';
     document.getElementById('btn-save-client').textContent = 'Salvar alterações';
@@ -208,6 +212,26 @@
       resetClientForm();
     });
 
+    const sharedWithSelect = document.getElementById('client-shared-with');
+    if (sharedWithSelect) {
+      sharedWithSelect.addEventListener('change', () => {
+        const partnerId = sharedWithSelect.value;
+        const hintEl = document.getElementById('client-shared-hint');
+        if (hintEl) hintEl.classList.toggle('hidden', !partnerId);
+
+        if (partnerId) {
+          const partner = state.clients.find((c) => c.id === partnerId);
+          const editingId = document.getElementById('client-id').value;
+          const editingClient = editingId ? state.clients.find((c) => c.id === editingId) : null;
+          const alreadyLinked = Boolean(editingClient && partner && editingClient.sharedPackId && editingClient.sharedPackId === partner.sharedPackId);
+          // When linking to a partner with an existing pack, pre-fill their balance so it isn't accidentally overwritten
+          if (partner && !alreadyLinked) {
+            document.getElementById('client-hours').value = String(partner.hours);
+          }
+        }
+      });
+    }
+
     document.getElementById('client-form').addEventListener('submit', async (event) => {
       event.preventDefault();
 
@@ -218,6 +242,7 @@
       const hours = Number(rawHours);
       const checkedLang = document.querySelector('input[name="client-language"]:checked');
       const language = checkedLang ? checkedLang.value : 'pt';
+      const sharedWithClientId = sharedWithSelect ? sharedWithSelect.value : '';
 
       if (!name) {
         ui.showToast('Informe o nome completo do cliente.', 'error');
@@ -238,7 +263,7 @@
       }
 
       try {
-        await db.saveClient({ id: id || null, name, phone, hours, language });
+        await db.saveClient({ id: id || null, name, phone, hours, language, sharedWithClientId: sharedWithClientId || null });
         resetClientForm();
         await refreshAll();
         ui.showToast(id ? 'Cliente atualizado com sucesso!' : 'Cliente cadastrado com sucesso!', 'success');
@@ -264,7 +289,9 @@
         try {
           const updated = await db.adjustClientHours(id, delta);
           await refreshAll();
-          ui.showToast(`+${delta} h adicionadas a ${updated.name} (saldo: ${ui.formatHours(updated.hours)})`, 'success');
+          const partner = db.getSharedPartner(state.clients, updated);
+          const targetLabel = partner ? `${updated.name} e ${partner.name}` : updated.name;
+          ui.showToast(`+${delta} h adicionadas a ${targetLabel} (saldo: ${ui.formatHours(updated.hours)})`, 'success');
         } catch (err) {
           ui.showToast(err.message || 'Erro ao somar horas.', 'error');
         }
@@ -275,7 +302,10 @@
         const client = state.clients.find((c) => c.id === id);
         if (!client) return;
         state.pendingBalanceClientId = id;
-        document.getElementById('modal-balance-client-name').textContent = client.name;
+        const partner = db.getSharedPartner(state.clients, client);
+        document.getElementById('modal-balance-client-name').textContent = partner
+          ? `${client.name} · Pacote compartilhado com ${partner.name}`
+          : client.name;
         document.getElementById('modal-balance-input').value = String(client.hours);
         ui.openModal('modal-balance');
         setTimeout(() => document.getElementById('modal-balance-input').focus(), 120);
@@ -291,8 +321,10 @@
         const client = state.clients.find((c) => c.id === id);
         if (!client) return;
         state.pendingDeleteClientId = id;
-        document.getElementById('modal-del-client-body').textContent =
-          `Tem certeza que deseja excluir "${client.name}"? Esta ação não pode ser desfeita.`;
+        const partner = db.getSharedPartner(state.clients, client);
+        document.getElementById('modal-del-client-body').textContent = partner
+          ? `Tem certeza que deseja excluir "${client.name}"? ${partner.name} manterá o saldo restante (${ui.formatHours(client.hours)}) como pacote individual.`
+          : `Tem certeza que deseja excluir "${client.name}"? Esta ação não pode ser desfeita.`;
         ui.openModal('modal-delete-client');
       }
     });
