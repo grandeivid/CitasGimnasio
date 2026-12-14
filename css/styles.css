@@ -1035,6 +1035,25 @@ ul {
   color: var(--on-warning-container);
 }
 
+.shared-pack-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  background-color: var(--secondary-container);
+  color: var(--on-secondary-container);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-full);
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.shared-pack-pill .icon {
+  color: var(--primary);
+}
+
 .client-quick-bonuses {
   display: flex;
   align-items: center;
